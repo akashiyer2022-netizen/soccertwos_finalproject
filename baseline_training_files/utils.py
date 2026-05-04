@@ -4,7 +4,6 @@ import gym
 from ray.rllib import MultiAgentEnv
 import soccer_twos
 from reward_wrapper import RoleSpecificRewardWrapper
-# from observation_wrapper import TeamTrackingObservationWrapper
 import numpy as np
 
 
@@ -34,19 +33,15 @@ def create_rllib_env(env_config: dict = {}):
     
     env = soccer_twos.make(**env_config, timeout_wait=120, use_baseline_opponent=use_baseline)
 
-    # --- THE FIX: Internal Wrapper Imports ---
-    # We import here so each Ray worker finds the files in its local directory
+
     try:
-        # from observation_wrapper import TeamTrackingObservationWrapper
         from reward_wrapper import RoleSpecificRewardWrapper
         
-        # env = TeamTrackingObservationWrapper(env)
         j_penalty = env_config.get("jitter_penalty", 0.0)
         env = RoleSpecificRewardWrapper(env, goalie_id=0, striker_id=1, jitter_penalty=j_penalty)
         print("Successfully applied custom wrappers.")
     except ImportError as e:
-        print(f"CRITICAL: Failed to import wrappers! Error: {e}")
-        # Optionally: sys.path.append(os.getcwd()) and try again
+        print(f"Did not import reward{e}")
 
     if "multiagent" in env_config and not env_config["multiagent"]:
         return env

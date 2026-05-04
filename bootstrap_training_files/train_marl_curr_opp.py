@@ -10,8 +10,7 @@ from soccer_twos import EnvType
 
 from utils import create_rllib_env, sample_pos_vel, sample_player
 
-# --- 1. GLOBAL CURRICULUM LOAD ---
-# Loading at the top level ensures 'tasks' is available to all remote worker processes
+
 CURRICULUM_PATH = "two_player_curriculum_opp.yaml"
 if os.path.exists(CURRICULUM_PATH):
     with open(CURRICULUM_PATH) as f:
@@ -32,7 +31,6 @@ class CurriculumUpdateCallback(DefaultCallbacks):
         self.weights_initialized = False 
 
     def on_episode_start(self, *, worker, base_env, policies, episode, env_index, **kwargs):
-        # 1. TRIPLE BOOTSTRAP (Keep this - it happens in RLlib/Python)
         if not self.weights_initialized:
             if os.path.exists(WEIGHTS_PATH):
                 state_dict = torch.load(WEIGHTS_PATH, map_location="cpu")
@@ -41,11 +39,8 @@ class CurriculumUpdateCallback(DefaultCallbacks):
                     if p_obj: p_obj.model.load_state_dict(state_dict)
             self.weights_initialized = True
 
-        # 2. SYNC PARAMETERS (Cleaned version)
         active_task = tasks[self.current_lesson_idx]
         for env in base_env.get_unwrapped():
-            # REMOVED: opponent_type and jitter_penalty 
-            # These were causing the TypeError
             env.env_channel.set_parameters(
                 ball_state=sample_pos_vel(active_task["ranges"]["ball"]),
                 players_states={
@@ -72,14 +67,12 @@ class CurriculumUpdateCallback(DefaultCallbacks):
             print(f"\n{'='*40}\nMASTERY REACHED: Advancing to {new_task['name']}\n{'='*40}\n")
             self.reward_window.clear()
 
-            # --- THE CRITICAL SYNC FIX ---
-            # Broadcast the new index to the callbacks sitting on remote workers
+
             def update_remote_callback(worker):
                 worker.callbacks.current_lesson_idx = self.current_lesson_idx
 
             trainer.workers.foreach_worker(update_remote_callback)
-        
-        # Log progress for TensorBoard
+
         result["custom_metrics"]["actual_lesson_index"] = self.current_lesson_idx
         result["custom_metrics"]["striker_moving_avg"] = avg_striker_reward
 
