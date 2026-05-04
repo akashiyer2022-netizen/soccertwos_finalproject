@@ -1,0 +1,53 @@
+#!/bin/bash
+
+# Soccer Twos RL Training Job - CPU Optimized for PACE ICE
+# Author: Anutam Srinivasan
+# Date: 2026
+
+#SBATCH -J marl_curr_new_reward               
+#SBATCH -N 1                             
+#SBATCH -n 24                            # 12 workers + Learner/Driver overhead
+#SBATCH --mem-per-cpu=4G                 # Optimized for high-dim 100D stress tests
+#SBATCH -t 13:00:00                      
+#SBATCH -o soc_marl_new_reward_%j.out            
+#SBATCH --mail-type=BEGIN,END,FAIL       
+#SBATCH --mail-user=asrinivasan350@gatech.edu
+
+# 1. Environment Setup
+source ~/miniconda3/etc/profile.d/conda.sh
+conda activate soccertwos
+export PYTHONUNBUFFERED=1                
+
+# 2. Workspace Initialization
+export PERSISTENT_SCRATCH="$HOME/scratch/soccer_results_${SLURM_JOB_ID}"
+mkdir -p $PERSISTENT_SCRATCH
+
+export RUN_DIR="/tmp/${USER}/soccer_project_${SLURM_JOB_ID}"
+mkdir -p $RUN_DIR
+
+# Sync code to local compute node
+cp -r ~/soccer-twos-starter/* $RUN_DIR
+cd $RUN_DIR
+
+# 3. Pre-Training Node Cleanup (The Fix for WorkerInUse errors)
+# These commands ensure that any "ghost" processes on this specific node are cleared
+echo "Cleaning up node $(hostname) before starting..."
+ray stop > /dev/null 2>&1
+pkill -u $USER -9 ray
+pkill -u $USER -9 Soccer
+rm -rf ~/.cache/ray/* # 4. Run the Training Script
+echo "Starting training at $(date)"
+python train_marl_curriculum.py
+
+# 5. Persistent Data Migration (The Failsafe Chain)
+echo "Training session complete. Migrating checkpoints to persistent storage..."
+
+if [ -d "$RUN_DIR/ray_results" ]; then
+    # The '&&' prevents 'rm -rf' if the 'cp' fails
+    cp -r $RUN_DIR/ray_results $PERSISTENT_SCRATCH && \
+    echo "Migration successful. Checkpoints available at: $PERSISTENT_SCRATCH" && \
+    rm -rf $RUN_DIR
+else
+    echo "ERROR: ray_results not found in $RUN_DIR. Job may have crashed."
+    exit 1
+fi
